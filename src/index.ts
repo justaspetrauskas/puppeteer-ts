@@ -1,59 +1,45 @@
-import puppeteer from 'puppeteer';
-import { Browser } from 'puppeteer';
+import express from 'express';
+import cors from 'cors';
+import 'dotenv/config';
+import {scrapeWebsite} from './puppeteer.js';
 
-async function scrapeWebsite(): Promise<void> {
-   let browser: Browser | undefined;
+const app = express();
 
-   try {
-      console.log('Starting browser...');
+app.use(cors({
+  origin: true,
+  credentials: true,
+  methods: ['POST', 'OPTIONS']
+}));
 
-      // Launch browser
-      browser = await puppeteer.launch({
-         headless: true,
-         args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage'
-         ]
-      });
+app.use(express.json({ limit: '10mb' }));
 
-      // Create new page
-      const page = await browser.newPage();
+app.use((req, res, next) => {
+  const apiKey = req.headers.authorization?.replace('Bearer ', '');
+  
+  if (apiKey !== process.env.API_SECRET) {
+    return res.status(401).json({ 
+      success: false, 
+      error: 'Invalid API key' 
+    });
+  }
+  
+  next();
+});
 
-      // Set viewport size
-      await page.setViewport({ width: 1280, height: 720 });
+app.post('/api/scrape', async (req, res) => {
+  try {
+    const { url } = req.body;
+    
+    const scrapingResult = await scrapeWebsite(url);
+    res.status(200).json(scrapingResult);
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
 
-      // Navigate to website
-      console.log('Navigating to website...');
-      await page.goto('https://railway.app', {
-         waitUntil: 'networkidle2'
-      });
+const PORT = process.env.PORT || 3001;
+app.listen(PORT, () => console.log(`Puppeteer service on port ${PORT}`));
 
-      // Get page title
-      const title = await page.title();
-      console.log('Page title:', title);
 
-      // Try to get text content from h1 if exists
-      try {
-         const heading = await page.$eval('h1', el => (el as HTMLElement).textContent);
-         console.log('Main heading:', heading);
-      } catch (headingError) {
-         console.log('Could not find h1 element');
-      }
 
-      console.log('Scraping completed successfully!');
-
-   } catch (error) {
-      console.error('Error occurred:', error);
-   } finally {
-      // Always close the browser
-      if (browser) {
-         await browser.close();
-         console.log('Browser closed');
-      }
-   }
-}
-
-// Run the scraping function
-scrapeWebsite().catch(console.error);
 
